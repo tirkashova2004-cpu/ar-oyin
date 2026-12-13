@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AR Ovchi (kamera rejimi)</title>
+<style>
+  :root { --bg:#10161f; --panel:#1b2533; --ink:#f2f5f9; --muted:#9fb0c3; --green:#3ddc84; --red:#ff5a5f; --blue:#4aa3ff; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:#000; color:var(--ink); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
+  #cam { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; display:none; z-index:0; }
+  #gl { position:fixed; inset:0; width:100%; height:100%; z-index:1; touch-action:none; }
+  .screen { display:none; position:fixed; inset:0; z-index:3; overflow:auto; background:var(--bg); padding:28px 20px calc(28px + env(safe-area-inset-bottom,0px)); }
+  .screen.on { display:block; }
+  .inner { max-width:520px; margin:0 auto; }
+  h1 { font-size:2.2rem; margin:0 0 6px; letter-spacing:-.02em; }
+  h2 { font-size:1.5rem; margin:0 0 10px; }
+  p.lead { color:var(--muted); margin:0 0 20px; line-height:1.45; }
+  .rules { background:var(--panel); border-radius:14px; padding:14px 16px 14px 30px; margin:0 0 20px; line-height:1.5; font-size:.95rem; }
+  .rules li { margin:4px 0; }
+  .dot { display:inline-block; width:.8em; height:.8em; border-radius:50%; margin-right:6px; vertical-align:-1px; }
+  button.btn { display:block; width:100%; padding:16px; margin:10px 0; border:0; border-radius:14px; font-size:1.05rem; font-weight:700; color:#06121f; background:var(--green); cursor:pointer; }
+  button.btn.alt { background:var(--panel); color:var(--ink); border:1px solid #31425a; }
+  button.btn.blue { background:var(--blue); }
+  #status { color:var(--muted); font-size:.9rem; margin-top:12px; line-height:1.4; }
+  .big { font-size:3.2rem; font-weight:800; margin:4px 0 0; }
+  #hud { display:none; position:fixed; inset:0; z-index:2; pointer-events:none; padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0); }
+  #hud.on { display:block; }
+  #bar { display:flex; justify-content:space-between; gap:6px; margin:10px; padding:10px 12px; background:rgba(10,16,24,.72); border-radius:14px; font-weight:700; font-size:.95rem; }
+  #bar span { white-space:nowrap; }
+  #msg { position:absolute; left:0; right:0; top:42%; text-align:center; font-size:1.5rem; font-weight:800; text-shadow:0 2px 8px rgba(0,0,0,.8); padding:0 24px; }
+  .hb { pointer-events:auto; position:absolute; bottom:calc(18px + env(safe-area-inset-bottom,0px)); padding:14px 18px; border:0; border-radius:14px; font-weight:700; color:#fff; font-size:1rem; background:rgba(10,16,24,.8); }
+  #quit { left:14px; background:rgba(255,90,95,.85); }
+  #photo { left:50%; transform:translateX(-50%); }
+  #pause { right:14px; }
+  #cross { position:absolute; left:50%; top:50%; width:10px; height:10px; margin:-5px 0 0 -5px; border-radius:50%; border:2px solid rgba(255,255,255,.7); }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="gl"></canvas>
+
+<section id="menu" class="screen on"><div class="inner">
+  <h1>AR Ovchi</h1>
+  <p class="lead">Kamera rejimi: telefonni atrofga burib, jonzotlarni toping va ularga teging.</p>
+  <ul class="rules">
+    <li><span class="dot" style="background:#2ecc71"></span>Yashil jonzotga teging: +1 ball</li>
+    <li><span class="dot" style="background:#ffc83d"></span>Sariq kristall: +3 ball</li>
+    <li><span class="dot" style="background:#9b59b6"></span>Binafsha boss (tez harakatlanadi): +5 ball</li>
+    <li><span class="dot" style="background:#ff5a5f"></span>Qizil kubga tegmang: −1 hayot</li>
+    <li>Yashil jonzot qochib ketsa: −1 hayot</li>
+    <li>60 soniya, 3 hayot. 10 ball: 2-daraja, 22 ball: 3-daraja, 40 ball: g‘alaba</li>
+  </ul>
+  <button class="btn" data-level="1">1-daraja (oson)</button>
+  <button class="btn blue" data-level="2">2-daraja (o‘rta)</button>
+  <button class="btn alt" data-level="3">3-daraja (qiyin)</button>
+  <div id="status">Kamera ruxsatini bering. Telefonni atrofga buring.</div>
+</div></section>
+
+<section id="result" class="screen"><div class="inner">
+  <h2 id="resTitle">O‘yin tugadi</h2>
+  <div class="big" id="resScore">0</div>
+  <p class="lead" id="resInfo"></p>
+  <button class="btn" id="btnRestart">Qayta boshlash</button>
+  <button class="btn blue" id="btnShot">Natijani rasm qilib saqlash</button>
+  <button class="btn alt" id="btnMenu">Bosh menyu</button>
+</div></section>
+
+<div id="hud">
+  <div id="bar"><span id="hScore">Ball: 0</span><span id="hTime">Vaqt: 60</span><span id="hLives">♥♥♥</span><span id="hLevel">Daraja: 1</span></div>
+  <div id="cross"></div>
+  <div id="msg"></div>
+  <button class="hb" id="quit">Chiqish</button>
+  <button class="hb" id="photo">Rasm</button>
+  <button class="hb" id="pause">Pauza</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const LV = {
+    1: { every: 2.0, life: 6.0, speed: 0.6, obst: 0.15, bonus: 0.10, boss: 0 },
+    2: { every: 1.4, life: 5.0, speed: 1.0, obst: 0.25, bonus: 0.10, boss: 0 },
+    3: { every: 1.0, life: 4.0, speed: 1.5, obst: 0.30, bonus: 0.08, boss: 0.10 }
+  };
+  const WIN_SCORE = 40, GAME_TIME = 60, SCALE = 3;
+  const S = { mode: 'menu', score: 0, lives: 3, level: 1, time: GAME_TIME, paused: false, spawn: 0, startLevel: 1 };
+
+  let ac = null;
+  function initAudio() { try { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) {} }
+  function beep(f, d, type, v) {
+    if (!ac) return; d = d || 0.12; type = type || 'sine'; v = v || 0.15;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.value = f; g.gain.value = v; o.connect(g); g.connect(ac.destination);
+    o.start(); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + d); o.stop(ac.currentTime + d);
+  }
+  const sfx = {
+    hit: () => beep(660, 0.1),
+    bonus: () => { beep(880, 0.1); setTimeout(() => beep(1200, 0.15), 90); },
+    bad: () => { beep(140, 0.3, 'sawtooth', 0.2); if (navigator.vibrate) navigator.vibrate(120); },
+    level: () => [520, 660, 880].forEach((f, i) => setTimeout(() => beep(f, 0.15), i * 110)),
+    win: () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, 0.2), i * 130)),
+    lose: () => [400, 300, 200].forEach((f, i) => setTimeout(() => beep(f, 0.25, 'triangle'), i * 160))
+  };
+
+  const cv = $('gl'), cam = $('cam');
+  const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+  renderer.setClearColor(0x000000, 0);
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.05, 50);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(1, 3, 2); scene.add(sun);
+  const raycaster = new THREE.Raycaster();
+  const vA = new THREE.Vector3();
+  let items = [];
+
+  const mat = (c, e) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, emissive: e || 0x000000 });
+  function makeTarget() {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.SphereGeometry(0.07, 20, 16), mat(0x2ecc71)));
+    [-1, 1].forEach(s => {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.05, 8), mat(0x1e9e57));
+      ear.position.set(s * 0.045, 0.075, 0); g.add(ear);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), mat(0xffffff));
+      eye.position.set(s * 0.027, 0.015, 0.06); g.add(eye);
+    });
+    return g;
+  }
+  const makeObstacle = () => new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), mat(0xe63946));
+  const makeBonus = () => new THREE.Mesh(new THREE.IcosahedronGeometry(0.07, 0), mat(0xffc83d, 0x553d00));
+  const makeBoss = () => new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.2, 6), mat(0x9b59b6, 0x2a1038));
+
+  const eul = new THREE.Euler(), q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+  const q0 = new THREE.Quaternion(), zee = new THREE.Vector3(0, 0, 1);
+  let haveGyro = false, yaw = 0, pitch = 0;
+  window.addEventListener('deviceorientation', e => {
+    if (e.alpha == null || e.beta == null) return;
+    haveGyro = true;
+    const d = Math.PI / 180;
+    const orient = ((screen.orientation && screen.orientation.angle) || 0) * d;
+    eul.set(e.beta * d, e.alpha * d, -e.gamma * d, 'YXZ');
+    camera.quaternion.setFromEuler(eul);
+    camera.quaternion.multiply(q1);
+    camera.quaternion.multiply(q0.setFromAxisAngle(zee, -orient));
+  });
+
+  let pd = null;
+  cv.addEventListener('pointerdown', e => { pd = { lx: e.clientX, ly: e.clientY, moved: 0 }; });
+  cv.addEventListener('pointermove', e => {
+    if (!pd) return;
+    const dx = e.clientX - pd.lx, dy = e.clientY - pd.ly;
+    pd.lx = e.clientX; pd.ly = e.clientY; pd.moved += Math.abs(dx) + Math.abs(dy);
+    if (!haveGyro) {
+      yaw -= dx * 0.005; pitch = Math.max(-1.2, Math.min(1.2, pitch - dy * 0.005));
+      camera.rotation.set(pitch, yaw, 0, 'YXZ');
+    }
+  });
+  cv.addEventListener('pointerup', e => { if (pd && pd.moved < 12) tap(e.clientX, e.clientY); pd = null; });
+
+  function show(name) {
+    ['menu', 'result'].forEach(n => $(n).classList.toggle('on', n === name));
+    $('hud').classList.toggle('on', name === 'hud');
+  }
+  function say(text, ms) {
+    $('msg').textContent = text;
+    if (ms) setTimeout(() => { if ($('msg').textContent === text) $('msg').textContent = ''; }, ms);
+  }
+  function updateHud() {
+    $('hScore').textContent = 'Ball: ' + S.score;
+    $('hTime').textContent = 'Vaqt: ' + Math.max(0, Math.ceil(S.time));
+    $('hLives').textContent = '♥'.repeat(Math.max(0, S.lives)) + '♡'.repeat(Math.max(0, 3 - S.lives));
+    $('hLevel').textContent = 'Daraja: ' + S.level;
+  }
+
+  let stream = null, lastResult = null;
+  function clearItems() { items.forEach(i => scene.remove(i.obj)); items = []; }
+
+  async function start(level) {
+    initAudio();
+    S.startLevel = level;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      cam.srcObject = stream; await cam.play(); cam.style.display = 'block';
+    } catch (e) {
+      $('status').textContent = 'Kamera ochilmadi: ' + e.message + '. Chrome sozlamalarida kameraga ruxsat bering.';
+      return;
+    }
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      try { await DeviceOrientationEvent.requestPermission(); } catch (e) {}
+    }
+    clearItems();
+    S.score = 0; S.lives = 3; S.level = level; S.time = GAME_TIME; S.paused = false; S.spawn = 0.5;
+    $('pause').textContent = 'Pauza';
+    S.mode = 'playing';
+    show('hud'); updateHud();
+    say('Telefonni atrofga buring va jonzotlarga teging', 3000);
+  }
+
+  function stopCamera() {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null; cam.style.display = 'none';
+  }
+
+  function endGame(win, reason) {
+    S.mode = 'over';
+    lastResult = { win, reason, score: S.score, level: S.level, spent: Math.round(GAME_TIME - Math.max(0, S.time)) };
+    win ? sfx.win() : sfx.lose();
+    stopCamera(); clearItems();
+    $('resTitle').textContent = win ? 'G‘alaba!' : reason;
+    $('resScore').textContent = S.score + ' ball';
+    $('resInfo').textContent = 'Daraja: ' + S.level + ' · Sarflangan vaqt: ' + lastResult.spent + ' soniya';
+    show('result');
+  }
+
+  function spawn() {
+    const c = LV[S.level];
+    const r = Math.random();
+    let kind = 'target';
+    if (r < c.boss) kind = 'boss';
+    else if (r < c.boss + c.obst) kind = 'obstacle';
+    else if (r < c.boss + c.obst + c.bonus) kind = 'bonus';
+    const obj = { target: makeTarget, obstacle: makeObstacle, bonus: makeBonus, boss: makeBoss }[kind]();
+    camera.getWorldDirection(vA);
+    const heading = Math.atan2(vA.x, vA.z);
+    const a = heading + (Math.random() - 0.5) * 2.0;
+    const d = 1.3 + Math.random() * 0.9;
+    const base = new THREE.Vector3(Math.sin(a) * d, -0.3 + Math.random() * 0.8, Math.cos(a) * d);
+    obj.position.copy(base); obj.scale.setScalar(0.01);
+    scene.add(obj);
+    items.push({ obj, kind, age: 0, t: 0, dying: false, base, phase: Math.random() * 6.28,
+      life: c.life * (kind === 'boss' ? 0.7 : 1), sp: c.speed * (kind === 'boss' ? 2 : 1) });
+  }
+
+  function addScore(n) {
+    S.score += n;
+    if (S.score >= WIN_SCORE) { endGame(true, 'G‘alaba!'); return; }
+    const lv = Math.max(S.startLevel, S.score >= 22 ? 3 : (S.score >= 10 ? 2 : 1));
+    if (lv > S.level) { S.level = lv; sfx.level(); say(lv + '-daraja!', 1500); }
+  }
+
+  function collect(it) {
+    if (it.dying) return;
+    it.dying = true;
+    if (it.kind === 'obstacle') { S.lives--; sfx.bad(); say('To‘siq! −1 hayot', 900); }
+    else if (it.kind === 'bonus') { sfx.bonus(); addScore(3); }
+    else if (it.kind === 'boss') { sfx.bonus(); addScore(5); }
+    else { sfx.hit(); addScore(1); }
+    if (S.lives <= 0 && S.mode === 'playing') endGame(false, 'Hayot tugadi');
+  }
+
+  function tap(x, y) {
+    if (S.mode !== 'playing' || S.paused) return;
+    raycaster.setFromCamera(new THREE.Vector2((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1), camera);
+    const live = items.filter(i => !i.dying);
+    const hits = raycaster.intersectObjects(live.map(i => i.obj), true);
+    if (hits.length) {
+      let o = hits[0].object, it = live.find(i => i.obj === o);
+      while (!it && o.parent) { o = o.parent; it = live.find(i => i.obj === o); }
+      if (it) collect(it);
+    }
+  }
+
+  function update(dt) {
+    S.time -= dt; S.spawn -= dt;
+    if (S.spawn <= 0 && items.length < 8) { spawn(); S.spawn = LV[S.level].every; }
+    const keep = [];
+    for (const it of items) {
+      it.age += dt;
+      const o = it.obj, w = 1 + it.sp * 2;
+      o.rotation.y += dt * 2;
+      o.position.x = it.base.x + Math.sin(it.age * w + it.phase) * 0.15;
+      o.position.z = it.base.z + Math.cos(it.age * w + it.phase) * 0.15;
+      o.position.y = it.base.y + Math.sin(it.age * 3 + it.phase) * 0.05;
+      let s;
+      if (it.dying) { it.t += dt; s = Math.max(0, 1 - it.t * 5); } else s = Math.min(1, it.age / 0.3);
+      o.scale.setScalar(Math.max(s * SCALE, 0.001));
+      if (it.dying && s <= 0) { scene.remove(o); continue; }
+      if (!it.dying && it.age >= it.life) {
+        if (it.kind === 'target' || it.kind === 'boss') { S.lives--; sfx.bad(); say('Qochib ketdi! −1 hayot', 900); }
+        scene.remove(o);
+        if (S.lives <= 0 && S.mode === 'playing') endGame(false, 'Hayot tugadi');
+        continue;
+      }
+      keep.push(it);
+    }
+    items = keep;
+    if (S.mode === 'playing' && S.time <= 0) endGame(false, 'Vaqt tugadi');
+    updateHud();
+  }
+
+  let last = null;
+  function loop(ts) {
+    const dt = last === null ? 0 : Math.min(0.1, (ts - last) / 1000);
+    last = ts;
+    if (S.mode === 'playing' && !S.paused) update(dt);
+    renderer.render(scene, camera);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  document.querySelectorAll('[data-level]').forEach(b => b.addEventListener('click', () => start(parseInt(b.dataset.level, 10))));
+  $('pause').addEventListener('click', () => {
+    if (S.mode !== 'playing') return;
+    S.paused = !S.paused;
+    $('pause').textContent = S.paused ? 'Davom etish' : 'Pauza';
+    say(S.paused ? 'PAUZA' : '', 0);
+  });
+  $('quit').addEventListener('click', () => { S.mode = 'menu'; stopCamera(); clearItems(); show('menu'); });
+  $('btnRestart').addEventListener('click', () => start(S.startLevel));
+  $('btnMenu').addEventListener('click', () => { S.mode = 'menu'; show('menu'); });
+
+  function download(canvas, name) {
+    canvas.toBlob(b => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(b); a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+    });
+  }
+
+  $('photo').addEventListener('click', () => {
+    renderer.render(scene, camera);
+    const w = cv.width, h = cv.height;
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    const vw = cam.videoWidth, vh = cam.videoHeight;
+    if (vw) { const sc = Math.max(w / vw, h / vh), dw = vw * sc, dh = vh * sc; g.drawImage(cam, (w - dw) / 2, (h - dh) / 2, dw, dh); }
+    g.drawImage(cv, 0, 0);
+    g.fillStyle = 'rgba(10,16,24,.75)'; g.fillRect(0, 0, w, Math.round(h * 0.06));
+    g.fillStyle = '#fff'; g.font = 'bold ' + Math.round(h * 0.035) + 'px sans-serif';
+    g.fillText('Ball: ' + S.score + '   Daraja: ' + S.level + '   Hayot: ' + S.lives, 14, Math.round(h * 0.043));
+    download(c, 'ar-ovchi-' + Date.now() + '.png');
+    say('Rasm saqlandi', 1200);
+  });
+  ['pause', 'quit', 'photo'].forEach(id => $(id).addEventListener('pointerdown', e => e.stopPropagation()));
+
+  $('btnShot').addEventListener('click', () => {
+    if (!lastResult) return;
+    const c = document.createElement('canvas'); c.width = 900; c.height = 560;
+    const g = c.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, 900, 560);
+    grad.addColorStop(0, '#10161f'); grad.addColorStop(1, '#1e3a5f');
+    g.fillStyle = grad; g.fillRect(0, 0, 900, 560);
+    g.fillStyle = '#f2f5f9'; g.font = 'bold 64px sans-serif'; g.fillText('AR Ovchi', 50, 110);
+    g.font = 'bold 48px sans-serif'; g.fillStyle = lastResult.win ? '#3ddc84' : '#ff5a5f';
+    g.fillText(lastResult.win ? 'G‘alaba!' : lastResult.reason, 50, 200);
+    g.fillStyle = '#f2f5f9'; g.font = '40px sans-serif';
+    g.fillText('Ball: ' + lastResult.score, 50, 290);
+    g.fillText('Daraja: ' + lastResult.level, 50, 350);
+    g.fillText('Vaqt: ' + lastResult.spent + ' soniya', 50, 410);
+    g.fillStyle = '#9fb0c3'; g.font = '26px sans-serif';
+    g.fillText(new Date().toLocaleString(), 50, 510);
+    download(c, 'ar-ovchi-natija.png');
+  });
+
+  if (!window.isSecureContext) $('status').textContent = 'Sahifa https:// havola orqali ochilishi kerak.';
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+  });
+})();
+</script>
+</body>
+</html>
