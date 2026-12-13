@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AR Mebel</title>
+<style>
+  :root { --bg:#10161f; --panel:rgba(12,18,27,.82); --ink:#f2f5f9; --muted:#9fb0c3; --accent:#ffb84d; --blue:#4aa3ff; --red:#ff5a5f; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:#000; color:var(--ink); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
+  #cam { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; display:none; z-index:0; }
+  #gl { position:fixed; inset:0; width:100%; height:100%; z-index:1; touch-action:none; visibility:hidden; }
+  #overlay { position:fixed; inset:0; z-index:2; pointer-events:none; background:transparent; }
+  #overlay button, #overlay .screen, #cat { pointer-events:auto; }
+  .screen { display:none; position:absolute; inset:0; overflow:auto; background:var(--bg); padding:28px 20px calc(28px + env(safe-area-inset-bottom,0px)); }
+  .screen.on { display:block; }
+  .inner { max-width:520px; margin:0 auto; }
+  h1 { font-size:2.2rem; margin:0 0 6px; letter-spacing:-.02em; }
+  p.lead { color:var(--muted); margin:0 0 20px; line-height:1.45; }
+  .rules { background:#1b2533; border-radius:14px; padding:14px 16px 14px 30px; margin:0 0 20px; line-height:1.5; font-size:.95rem; }
+  .rules li { margin:4px 0; }
+  button.btn { display:block; width:100%; padding:16px; margin:10px 0; border:0; border-radius:14px; font-size:1.05rem; font-weight:700; color:#1a1200; background:var(--accent); cursor:pointer; }
+  button.btn.blue { background:var(--blue); color:#06121f; }
+  button.btn:disabled { opacity:.4; }
+  #status { color:var(--muted); font-size:.9rem; margin-top:12px; line-height:1.4; }
+
+  #ui { display:none; position:absolute; inset:0; pointer-events:none; padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0); }
+  #ui.on { display:block; }
+  #top { position:absolute; top:calc(8px + env(safe-area-inset-top,0px)); left:8px; right:8px; display:flex; gap:6px; align-items:center; }
+  #hint { flex:1; background:var(--panel); padding:10px 12px; border-radius:12px; font-size:.9rem; font-weight:600; line-height:1.3; }
+  .tb { background:var(--panel); color:#fff; border:0; border-radius:12px; padding:10px 12px; font-weight:700; font-size:.9rem; min-height:44px; }
+  .tb.red { background:rgba(255,90,95,.9); }
+  #sel { display:none; position:absolute; left:8px; right:8px; bottom:calc(96px + env(safe-area-inset-bottom,0px)); gap:6px; flex-wrap:wrap; justify-content:center; }
+  #sel.on { display:flex; }
+  #sel button { background:var(--panel); color:#fff; border:1px solid #31425a; border-radius:12px; padding:10px 12px; font-weight:700; font-size:.9rem; min-height:44px; }
+  #sel button.on { background:var(--accent); color:#1a1200; }
+  #sel button.del { background:rgba(255,90,95,.9); border:0; }
+  #cat { position:absolute; left:0; right:0; bottom:env(safe-area-inset-bottom,0px); display:flex; gap:8px; overflow-x:auto; padding:8px; background:var(--panel); }
+  #cat button { flex:0 0 auto; width:70px; background:#1b2533; color:#fff; border:2px solid transparent; border-radius:12px; padding:6px 2px; font-size:.7rem; font-weight:600; }
+  #cat button .ic { display:block; font-size:1.7rem; line-height:1.2; }
+  #cat button.armed { border-color:var(--accent); background:#33270f; }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; } }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="gl"></canvas>
+
+<div id="overlay">
+  <section id="menu" class="screen on"><div class="inner">
+    <h1>AR Mebel</h1>
+    <p class="lead">Mebelni xonangizda virtual joylashtiring: katalogdan tanlang, polga qo‘ying, kattalashtiring, aylantiring.</p>
+    <ul class="rules">
+      <li>Pastdagi katalogdan mebelni tanlang</li>
+      <li>Polga teging: mebel joylashadi</li>
+      <li>Mebelga teging: u tanlanadi, so‘ng kattalashtirish, burish, ko‘chirish yoki o‘chirish mumkin</li>
+      <li>Bir vaqtda bir nechta buyum qo‘ying</li>
+      <li>12 ta 3D-model katalogda</li>
+    </ul>
+    <button class="btn" id="btnAR">AR rejimi (pol aniqlanadi)</button>
+    <button class="btn blue" id="btnCam">Kamera rejimi</button>
+    <div id="status">Tekshirilmoqda…</div>
+  </div></section>
+
+  <div id="ui">
+    <div id="top">
+      <div id="hint">Katalogdan mebelni tanlang</div>
+      <button class="tb" id="btnShot">Rasm</button>
+      <button class="tb" id="btnClear">Tozalash</button>
+      <button class="tb red" id="btnExit">Chiqish</button>
+    </div>
+    <div id="sel">
+      <button id="bMinus">− Kichik</button>
+      <button id="bPlus">+ Katta</button>
+      <button id="bRotL">⟲ Burish</button>
+      <button id="bRotR">⟳ Burish</button>
+      <button id="bMove">Ko‘chirish</button>
+      <button id="bDel" class="del">O‘chirish</button>
+    </div>
+    <div id="cat"></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+
+  const stdMat = (c, e) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, emissive: e || 0x000000 });
+  function box(g, w, h, d, c, x, y, z) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), stdMat(c)); m.position.set(x, y + h / 2, z); g.add(m); return m;
+  }
+  function cyl(g, rt, rb, h, c, x, y, z, e) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 24), stdMat(c, e)); m.position.set(x, y + h / 2, z); g.add(m); return m;
+  }
+  function legs(g, w, d, h, c, t) {
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(s => box(g, t, h, t, c, s[0] * (w / 2 - t / 2), 0, s[1] * (d / 2 - t / 2)));
+  }
+
+  const CAT = [
+    { name: 'Divan', icon: '🛋️', make() { const g = new THREE.Group();
+      legs(g, 2, .9, .1, 0x2b2b2b, .06);
+      box(g, 2, .35, .9, 0x4a6fa5, 0, .1, 0); box(g, 2, .45, .2, 0x3d5c8c, 0, .45, -.35);
+      [-.9, .9].forEach(x => box(g, .2, .3, .7, 0x3d5c8c, x, .45, .1));
+      [-.4, .4].forEach(x => box(g, .75, .12, .6, 0x6d8fc7, x, .45, .1)); return g; } },
+    { name: 'Kreslo', icon: '💺', make() { const g = new THREE.Group();
+      legs(g, .85, .8, .1, 0x2b2b2b, .06);
+      box(g, .85, .3, .8, 0xb5651d, 0, .1, 0); box(g, .85, .5, .15, 0x9a5518, 0, .4, -.32);
+      [-.36, .36].forEach(x => box(g, .13, .25, .65, 0x9a5518, x, .4, .08)); box(g, .6, .1, .55, 0xd48a3a, 0, .4, .08); return g; } },
+    { name: 'Stul', icon: '🪑', make() { const g = new THREE.Group();
+      legs(g, .45, .45, .45, 0x8b5a2b, .05);
+      box(g, .45, .05, .45, 0xa86f3a, 0, .45, 0); box(g, .45, .45, .05, 0xa86f3a, 0, .5, -.2); return g; } },
+    { name: 'Stol', icon: '🍽️', make() { const g = new THREE.Group();
+      legs(g, 1.4, .8, .72, 0x7a4a21, .07); box(g, 1.4, .05, .8, 0xa86f3a, 0, .72, 0); return g; } },
+    { name: 'Karavot', icon: '🛏️', make() { const g = new THREE.Group();
+      box(g, 1.6, .3, 2, 0x6b4423, 0, .1, 0); box(g, 1.5, .2, 1.9, 0xf2f2f2, 0, .4, .02);
+      box(g, 1.6, .9, .08, 0x6b4423, 0, .1, -1); box(g, 1.5, .02, 1.1, 0x4a6fa5, 0, .6, .45);
+      [-.38, .38].forEach(x => box(g, .6, .12, .35, 0xffffff, x, .6, -.72)); return g; } },
+    { name: 'Shkaf', icon: '🚪', make() { const g = new THREE.Group();
+      box(g, 1.1, 2, .55, 0xb08a5a, 0, 0, 0); box(g, .02, 1.9, .02, 0x4a3520, 0, .05, .28);
+      [-.08, .08].forEach(x => box(g, .03, .25, .03, 0xdddddd, x, 1, .3)); return g; } },
+    { name: 'Javon', icon: '📚', make() { const g = new THREE.Group();
+      box(g, .9, 1.8, .03, 0x6b4423, 0, 0, -.14);
+      [-.43, .43].forEach(x => box(g, .04, 1.8, .3, 0x8b5a2b, x, 0, 0));
+      for (let i = 0; i < 5; i++) box(g, .9, .03, .3, 0x8b5a2b, 0, .02 + i * .44, 0);
+      const cols = [0xc0392b, 0x2980b9, 0x27ae60, 0xf39c12, 0x8e44ad];
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) box(g, .07, .28, .2, cols[(i + j) % 5], -.3 + j * .13, .05 + i * .44 + .03, 0);
+      return g; } },
+    { name: 'Lampa', icon: '💡', make() { const g = new THREE.Group();
+      cyl(g, .15, .15, .03, 0x333333, 0, 0, 0); cyl(g, .015, .015, 1.5, 0x333333, 0, .03, 0);
+      cyl(g, .12, .22, .3, 0xfff0b8, 0, 1.5, 0, 0x886a10); return g; } },
+    { name: 'Gul', icon: '🪴', make() { const g = new THREE.Group();
+      cyl(g, .13, .1, .28, 0xc1663a, 0, 0, 0);
+      [[0, .55, 0, .2], [.1, .75, .05, .15], [-.1, .7, -.05, .16], [0, .9, 0, .12]].forEach(l => {
+        const s = new THREE.Mesh(new THREE.SphereGeometry(l[3], 14, 12), stdMat(0x2e8b57)); s.position.set(l[0], l[1], l[2]); g.add(s); });
+      return g; } },
+    { name: 'Televizor', icon: '📺', make() { const g = new THREE.Group();
+      legs(g, 1.2, .4, .45, 0x6b4423, .05); box(g, 1.2, .04, .4, 0x8b5a2b, 0, .45, 0);
+      box(g, 1.1, .65, .05, 0x111111, 0, .55, 0); box(g, 1.02, .57, .01, 0x1c3d5a, 0, .59, .03); return g; } },
+    { name: 'Gilam', icon: '🟥', make() { const g = new THREE.Group();
+      box(g, 2, .015, 1.4, 0xb03a48, 0, 0, 0); box(g, 1.7, .018, 1.1, 0xe8d8b0, 0, 0, 0); box(g, 1.4, .02, .8, 0xb03a48, 0, 0, 0); return g; } },
+    { name: 'Tumba', icon: '🗄️', make() { const g = new THREE.Group();
+      legs(g, .5, .4, .12, 0x333333, .04); box(g, .5, .4, .4, 0xd9c7a0, 0, .12, 0);
+      [.22, .38].forEach(y => box(g, .44, .01, .01, 0x8a7550, 0, y, .21)); box(g, .08, .02, .02, 0x555555, 0, .3, .21); return g; } }
+  ];
+
+  const cv = $('gl'), cam = $('cam');
+  const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+  renderer.setClearColor(0x000000, 0);
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderer.xr.enabled = true;
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.05, 50);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x556677, 1.15));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.9); sun.position.set(1, 3, 2); scene.add(sun);
+  const raycaster = new THREE.Raycaster();
+  const vA = new THREE.Vector3(), tmpM = new THREE.Matrix4();
+
+  const reticle = new THREE.Mesh(new THREE.RingGeometry(0.1, 0.13, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  reticle.matrixAutoUpdate = false; reticle.visible = false; scene.add(reticle);
+  const controller = renderer.xr.getController(0); scene.add(controller);
+
+  let mode = null, session = null, hitSource = null, stream = null;
+  const FLOOR_Y = -1.3;
+  const placed = []; let selected = null, selBox = null, armed = null, moveMode = false;
+
+  const hint = $('hint');
+  function say(t) { hint.textContent = t; }
+  function buildCatalog() {
+    const c = $('cat');
+    CAT.forEach((m, i) => {
+      const b = document.createElement('button');
+      b.innerHTML = '<span class="ic">' + m.icon + '</span>' + m.name;
+      b.addEventListener('click', () => {
+        armed = (armed === m) ? null : m; moveMode = false; refreshUI();
+        say(armed ? m.name + ' tanlandi. Polga teging' : 'Katalogdan mebelni tanlang');
+      });
+      b.addEventListener('beforexrselect', e => e.preventDefault());
+      c.appendChild(b); m.btn = b;
+    });
+    c.addEventListener('beforexrselect', e => e.preventDefault());
+  }
+  function refreshUI() {
+    CAT.forEach(m => m.btn.classList.toggle('armed', armed === m));
+    $('sel').classList.toggle('on', !!selected);
+    $('bMove').classList.toggle('on', moveMode);
+  }
+  document.querySelectorAll('#ui button').forEach(b => b.addEventListener('beforexrselect', e => e.preventDefault()));
+
+  function select(o) {
+    if (selBox) { scene.remove(selBox); selBox = null; }
+    selected = o; moveMode = false;
+    if (o) { selBox = new THREE.BoxHelper(o.g, 0xffb84d); scene.add(selBox); }
+    refreshUI();
+  }
+  function placeModel(def, pos) {
+    const g = def.make();
+    g.position.copy(pos);
+    camera.getWorldPosition(vA);
+    g.rotation.y = Math.atan2(vA.x - pos.x, vA.z - pos.z);
+    scene.add(g);
+    const o = { g, def, scale: 1 }; g.userData.o = o; placed.push(o);
+    armed = null; select(o);
+    say(def.name + ' joylandi. Boshqaruv tugmalari pastda');
+  }
+  function removeSelected() {
+    if (!selected) return;
+    scene.remove(selected.g); placed.splice(placed.indexOf(selected), 1);
+    select(null); say('O‘chirildi. Boshqa mebelni tanlang');
+  }
+  function clearAll() { placed.forEach(o => scene.remove(o.g)); placed.length = 0; armed = null; select(null); }
+
+  function handleTap(origin, dir, floorPoint) {
+    raycaster.set(origin, dir);
+    const hits = raycaster.intersectObjects(placed.map(o => o.g), true);
+    if (hits.length) {
+      let n = hits[0].object; while (n && !n.userData.o) n = n.parent;
+      if (n) { select(n.userData.o); say(n.userData.o.def.name + ' tanlandi'); return; }
+    }
+    if (!floorPoint) { say('Telefonni polga qarating va qayta teging'); return; }
+    if (armed) { placeModel(armed, floorPoint); return; }
+    if (moveMode && selected) { selected.g.position.copy(floorPoint); moveMode = false; refreshUI(); say('Ko‘chirildi'); return; }
+    select(null); say('Katalogdan mebelni tanlang');
+  }
+
+  $('bPlus').addEventListener('click', () => { if (!selected) return; selected.scale = Math.min(2.5, selected.scale * 1.15); selected.g.scale.setScalar(selected.scale); say('Hajm: ' + Math.round(selected.scale * 100) + '%'); });
+  $('bMinus').addEventListener('click', () => { if (!selected) return; selected.scale = Math.max(0.3, selected.scale / 1.15); selected.g.scale.setScalar(selected.scale); say('Hajm: ' + Math.round(selected.scale * 100) + '%'); });
+  $('bRotL').addEventListener('click', () => { if (selected) selected.g.rotation.y += Math.PI / 12; });
+  $('bRotR').addEventListener('click', () => { if (selected) selected.g.rotation.y -= Math.PI / 12; });
+  $('bMove').addEventListener('click', () => { if (!selected) return; moveMode = !moveMode; armed = null; refreshUI(); say(moveMode ? 'Yangi joyga polga teging' : 'Ko‘chirish bekor qilindi'); });
+  $('bDel').addEventListener('click', removeSelected);
+  $('btnClear').addEventListener('click', () => { clearAll(); say('Hammasi o‘chirildi'); });
+
+  const eul = new THREE.Euler(), q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+  const q0 = new THREE.Quaternion(), zee = new THREE.Vector3(0, 0, 1);
+  let haveGyro = false, yaw = 0, pitch = 0;
+  window.addEventListener('deviceorientation', e => {
+    if (mode !== 'cam' || e.alpha == null || e.beta == null) return;
+    haveGyro = true;
+    const d = Math.PI / 180, orient = ((screen.orientation && screen.orientation.angle) || 0) * d;
+    eul.set(e.beta * d, e.alpha * d, -e.gamma * d, 'YXZ');
+    camera.quaternion.setFromEuler(eul); camera.quaternion.multiply(q1); camera.quaternion.multiply(q0.setFromAxisAngle(zee, -orient));
+  });
+  let pd = null;
+  cv.addEventListener('pointerdown', e => { pd = { lx: e.clientX, ly: e.clientY, moved: 0 }; });
+  cv.addEventListener('pointermove', e => {
+    if (!pd) return;
+    const dx = e.clientX - pd.lx, dy = e.clientY - pd.ly; pd.lx = e.clientX; pd.ly = e.clientY; pd.moved += Math.abs(dx) + Math.abs(dy);
+    if (mode === 'cam' && !haveGyro) { yaw -= dx * 0.005; pitch = Math.max(-1.2, Math.min(1.2, pitch - dy * 0.005)); camera.rotation.set(pitch, yaw, 0, 'YXZ'); }
+  });
+  cv.addEventListener('pointerup', e => {
+    if (pd && pd.moved < 12 && mode === 'cam') {
+      raycaster.setFromCamera(new THREE.Vector2((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1), camera);
+      const o = raycaster.ray.origin.clone(), d = raycaster.ray.direction.clone();
+      let fp = null;
+      if (d.y < -0.02) { const t = (FLOOR_Y - o.y) / d.y; if (t > 0 && t < 12) fp = o.clone().addScaledVector(d, t); }
+      handleTap(o, d, fp);
+    }
+    pd = null;
+  });
+
+  controller.addEventListener('select', () => {
+    if (mode !== 'ar') return;
+    tmpM.identity().extractRotation(controller.matrixWorld);
+    const o = new THREE.Vector3().setFromMatrixPosition(controller.matrixWorld);
+    const d = new THREE.Vector3(0, 0, -1).applyMatrix4(tmpM);
+    const fp = reticle.visible ? new THREE.Vector3().setFromMatrixPosition(reticle.matrix) : null;
+    handleTap(o, d, fp);
+  });
+
+  function showUI() { $('menu').classList.remove('on'); $('ui').classList.add('on'); refreshUI(); }
+  function showMenu() { $('ui').classList.remove('on'); $('menu').classList.add('on'); cv.style.visibility = 'hidden'; }
+
+  async function startAR() {
+    try {
+      const s = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay'], domOverlay: { root: $('overlay') } });
+      session = s; s.addEventListener('end', onAREnd);
+      await renderer.xr.setSession(s);
+      const v = await s.requestReferenceSpace('viewer');
+      hitSource = await s.requestHitTestSource({ space: v });
+      mode = 'ar'; showUI(); say('Telefonni polga qarating, aylana chiqqach mebel tanlab teging');
+    } catch (e) { $('status').textContent = 'AR ishga tushmadi: ' + e.message + '. Kamera rejimidan foydalaning.'; }
+  }
+  function onAREnd() { hitSource = null; session = null; reticle.visible = false; if (mode === 'ar') { mode = null; clearAll(); showMenu(); } }
+
+  async function startCam() {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      cam.srcObject = stream; await cam.play(); cam.style.display = 'block';
+    } catch (e) { $('status').textContent = 'Kamera ochilmadi: ' + e.message + '. Kameraga ruxsat bering.'; return; }
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      try { await DeviceOrientationEvent.requestPermission(); } catch (e) {}
+    }
+    mode = 'cam'; cv.style.visibility = 'visible'; showUI();
+    say('Telefonni polga qaratib, mebelni tanlang va polga teging');
+  }
+  function stopCam() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; cam.style.display = 'none'; }
+
+  $('btnAR').addEventListener('click', startAR);
+  $('btnCam').addEventListener('click', startCam);
+  $('btnExit').addEventListener('click', () => {
+    if (mode === 'ar' && session) { session.end(); return; }
+    mode = null; stopCam(); clearAll(); showMenu();
+  });
+
+  $('btnShot').addEventListener('click', () => {
+    if (mode !== 'cam') { say('AR rejimida telefonning o‘z skrinshot tugmasidan foydalaning'); return; }
+    if (selBox) selBox.visible = false;
+    renderer.render(scene, camera);
+    const w = cv.width, h = cv.height, c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'), vw = cam.videoWidth, vh = cam.videoHeight;
+    if (vw) { const sc = Math.max(w / vw, h / vh), dw = vw * sc, dh = vh * sc; g.drawImage(cam, (w - dw) / 2, (h - dh) / 2, dw, dh); }
+    g.drawImage(cv, 0, 0);
+    if (selBox) selBox.visible = true;
+    c.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'ar-mebel-' + Date.now() + '.png'; document.body.appendChild(a); a.click(); a.remove(); });
+    say('Rasm saqlandi (Yuklamalar papkasida)');
+  });
+
+  renderer.setAnimationLoop((ts, frame) => {
+    if (frame && hitSource && mode === 'ar') {
+      const res = frame.getHitTestResults(hitSource);
+      if (res.length) { const pose = res[0].getPose(renderer.xr.getReferenceSpace()); reticle.visible = true; reticle.matrix.fromArray(pose.transform.matrix); }
+      else reticle.visible = false;
+    }
+    if (selBox) selBox.update();
+    renderer.render(scene, camera);
+  });
+
+  buildCatalog();
+  const st = $('status');
+  if (!window.isSecureContext) st.textContent = 'Sahifa https:// havola orqali ochilishi kerak.';
+  else if (!navigator.xr) { $('btnAR').disabled = true; st.textContent = 'AR rejimi bu brauzerda yo‘q. Kamera rejimidan foydalaning.'; }
+  else navigator.xr.isSessionSupported('immersive-ar').then(ok => {
+    $('btnAR').disabled = !ok;
+    st.textContent = ok ? 'AR tayyor. Pol aniqlanadi.' : 'Bu telefonda AR (ARCore) yo‘q. Kamera rejimidan foydalaning.';
+  }).catch(() => { $('btnAR').disabled = true; st.textContent = 'Kamera rejimidan foydalaning.'; });
+
+  window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight, false); });
+})();
+</script>
+</body>
+</html>
